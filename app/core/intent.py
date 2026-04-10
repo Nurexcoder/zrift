@@ -1,9 +1,7 @@
-import os
 from pydantic import BaseModel
 from openai import OpenAI
-from dotenv import load_dotenv
+from app.core.config import settings
 
-load_dotenv()
 
 
  # 1. Define the intent schema (what we want to extract)
@@ -20,7 +18,7 @@ class SearchIntent(BaseModel):
 
 
 # OpenAI client to extract intent
-openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+openai_client = OpenAI(api_key=settings.openai_api_key)
 
 
 # System Prompt
