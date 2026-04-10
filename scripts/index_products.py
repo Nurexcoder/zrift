@@ -1,14 +1,13 @@
 import json
-import os
 import chromadb
 from openai import OpenAI
 from dotenv import load_dotenv
+from app.core.config import settings
 
 # Load environment variables from .env file
-load_dotenv()
 
 # ── clients ────────────────────────────────────────────────
-openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+openai_client = OpenAI(api_key=settings.openai_api_key)
 chroma_client = chromadb.PersistentClient(path="./db")
 collection = chroma_client.get_or_create_collection(name="products")
 
