@@ -72,7 +72,7 @@ def extract_intent(query: str) -> SearchIntent:
     response = openai_client.chat.completions.parse(
         model="gpt-4o-mini",
         messages=[
-            {"role":"system","content":SYSTEM_PROMPT},
+            {"role":"system", "content": SYSTEM_PROMPT},
             {"role":"user", "content":query}
         ],
         response_format=SearchIntent

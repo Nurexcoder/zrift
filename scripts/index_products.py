@@ -70,7 +70,7 @@ def index_products(batch_size=50):
             metadatas=metadatas
         )
 
-        print(f"  ✓ Indexed {min(i + batch_size, len(products))}/{len(products)}")
+        print(f"  OK Indexed {min(i + batch_size, len(products))}/{len(products)}")
 
     print("Done.")
 
