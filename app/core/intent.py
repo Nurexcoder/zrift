@@ -1,14 +1,14 @@
+# app/core/intent.py
+
 from pydantic import BaseModel
 from openai import OpenAI
 from app.core.config import settings
 
-
-
- # 1. Define the intent schema (what we want to extract)
+# ── schema ────────────────────────────────────────────────────
 class SearchIntent(BaseModel):
-    vibe:str 
+    vibe: str
     budget_max: float | None
-    budget_min: float |None
+    budget_min: float | None
     category_hints: list[str]
     occasion: str | None
     recipient: str | None
@@ -16,83 +16,49 @@ class SearchIntent(BaseModel):
     min_rating: float | None
     brand: str | None
 
-
-# OpenAI client to extract intent
+# ── client ────────────────────────────────────────────────────
 openai_client = OpenAI(api_key=settings.openai_api_key)
 
-
-# System Prompt
-
+# ── prompt ────────────────────────────────────────────────────
 SYSTEM_PROMPT = """
 You are an expert shopping assistant. Your job is to analyze a user's query and extract structured search intent.
 
+If there is conversation history, use it to understand follow-up messages.
+For example: if history has "pretty gifts under $200" and current message is
+"she doesn't wear makeup" — remove beauty from category_hints.
+
 Return a JSON object with the following fields:
-- vibe: short description of the mood/style
+- vibe: 3-5 keywords describing the product feel/type
 - budget_max: max price (float)
 - budget_min: min price (float)
-- category_hints: list of categories
-- occasion: birthday, anniversary, date night, etc.
+- category_hints: list of relevant categories
+- occasion: birthday, anniversary, date night, gift, etc.
 - recipient: who it's for
 - in_stock_only: true/false
 - min_rating: minimum rating (float)
 - brand: preferred brand
 
-If a field is not present in the query, return null.
-
-Examples:
-
-Query: "something pretty under $200 for my girl bestfriend"
-{
-  "vibe": "pretty",
-  "budget_max": 200,
-  "budget_min": null,
-  "category_hints": [],
-  "occasion": null,
-  "recipient": "girl bestfriend",
-  "in_stock_only": true,
-  "min_rating": null,
-  "brand": null
-}
-
-Query: "smell good for date night"
-{
-  "vibe": "smell good",
-  "budget_max": null,
-  "budget_min": null,
-  "category_hints": ["fragrances"],
-  "occasion": "date night",
-  "recipient": null,
-  "in_stock_only": true,
-  "min_rating": null,
-  "brand": null
-}
+Available categories: beauty, fragrances, furniture, groceries
+If a field is not present, return null.
 """
 
-def extract_intent(query: str) -> SearchIntent:
-    response = openai_client.chat.completions.parse(
+# ── extractor ─────────────────────────────────────────────────
+# history = list of {"role": "user"/"assistant", "content": "..."}
+# Only last 4 messages passed to keep token usage low
+def extract_intent(query: str, history: list[dict] = []) -> SearchIntent:
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    # inject last 4 messages of history for context
+    for msg in history[-4:]:
+        messages.append({"role": msg["role"], "content": msg["content"]})
+
+    messages.append({"role": "user", "content": query})
+
+    response = openai_client.beta.chat.completions.parse(
         model="gpt-4o-mini",
-        messages=[
-            {"role":"system", "content": SYSTEM_PROMPT},
-            {"role":"user", "content":query}
-        ],
+        messages=messages,
         response_format=SearchIntent
     )
-
     return response.choices[0].message.parsed
 
 
-
-if __name__ =="__main__" :
-    q =  input("What are you looking for?")
-    intent = extract_intent(q)
-
-    print(f"\n Query: {q}")
-    print(f"\n Intent: {intent}")
-    print(f"Vibe : {intent.vibe}")
-    print(f"Budget : max=${intent.budget_max}, min=${intent.budget_min}")
-    print(f"Categories : {intent.category_hints}")
-    print(f"Occasion : {intent.occasion}")
-    print(f"Recipient : {intent.recipient}")
-    print(f"In Stock Only : {intent.in_stock_only}")
-    print(f"Min Rating : {intent.min_rating}")
-    print(f"Brand : {intent.brand}")

@@ -1,22 +1,25 @@
+# app/core/responder.py
+
 from pydantic import BaseModel
 from openai import OpenAI
 from app.core.config import settings
 from app.core.intent import SearchIntent
 
+# ── client ─────────────────────────────────────────────────
+openai_client = OpenAI(api_key=settings.openai_api_key)
 
+# ── response schema ─────────────────────────────────────────
 class ProductPick(BaseModel):
     product_title: str
     reason: str
     highlight: str
-    
 
 class BotResponse(BaseModel):
     message: str
     picks: list[ProductPick]
     follow_up: str | None
 
-openai_client = OpenAI(api_key=settings.openai_api_key)
-
+# ── system prompt ────────────────────────────────────────────
 SYSTEM_PROMPT = """
 You are Zrift, a warm and helpful shopping assistant.
 
@@ -27,58 +30,54 @@ You will be given:
 
 Your job is to write a natural, conversational response recommending the best options.
 
-
 Rules:
-
 - Be warm and friendly, like a knowledgeable friend - not a robot
-- Pick 2-3 standout products and explain WHY the fit
-- Mention price naturally, not a list format
+- Pick 2-3 standout products and explain WHY they fit
+- Mention price naturally, not in a list format
 - If it is a gift, acknowledge the occasion and recipient
 - End with exactly ONE follow-up question to help refine results
 - Never list all products robotically - be selective and opinionated
 - If no products match well, be honest and suggest broadening the search
 - Keep message under 120 words
-- pick must use exact product titles from list provided
+- picks must use exact product titles from the list provided
 """
 
-
-def build_prompt(query: str, intent:SearchIntent, products: list[dict] )->str:
+# ── prompt builder ────────────────────────────────────────────
+# BUG FIX: return was inside the for loop — moved outside
+def build_prompt(query: str, intent: SearchIntent, products: list[dict]) -> str:
     product_lines = ""
-    for i,p in enumerate(products, 1):
-        product_lines +=f"""
+    for i, p in enumerate(products, 1):
+        product_lines += f"""
         Product {i}:
-          Name      : {p['title']}
-          Price     : ${p['price']}
-          Category  : {p['category']}
-          Brand     : {p['brand']}
-          Rating    : {p['rating']}/
-          Stock     : {p['availability']}
-
+        Name     : {p['title']}
+        Price    : ${p['price']}
+        Category : {p['category']}
+        Brand    : {p.get('brand', 'N/A')}
+        Rating   : {p['rating']}/5
+        Stock    : {p['availability']}
         """
+    # return is now OUTSIDE the loop — all products included
+    return f"""
+User query: "{query}"
 
-        return f"""
-        User query : "{query}"
-        What they are looking for:
-            - Vibe     : {intent.vibe}
-            - Budget   : up to ${intent.budget_max or 'no limit'}
-            - Occasion : {intent.occasion or 'not specified'}
-            - For      : {intent.recipient or 'themselves'}
-            - Brand    : {intent.brand or 'any'}
+What they are looking for:
+- Vibe     : {intent.vibe}
+- Budget   : up to ${intent.budget_max or 'no limit'}
+- Occasion : {intent.occasion or 'not specified'}
+- For      : {intent.recipient or 'themselves'}
+- Brand    : {intent.brand or 'any'}
 
-            Matching products:
-            {product_lines}
-        Write a helpful, warm response recommending the best options.
+Matching products:
+{product_lines}
+Write a helpful, warm response recommending the best options.
 """
 
-
-# ── main function ──────────────────────────────────────────
+# ── main function ─────────────────────────────────────────────
 def generate_response(
     query: str,
     intent: SearchIntent,
     products: list[dict]
 ) -> BotResponse:
-
-    # If no products found, return a friendly fallback
     if not products:
         return BotResponse(
             message="I couldn't find anything matching that right now. Try broadening your search — maybe a higher budget or different category?",
@@ -87,56 +86,11 @@ def generate_response(
         )
 
     response = openai_client.beta.chat.completions.parse(
-        model=settings.openai_chat_model,   # gpt-4o-mini from config
+        model=settings.openai_chat_model,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user",   "content": build_prompt(query, intent, products)}
         ],
-        response_format=BotResponse         # enforces schema via structured outputs
+        response_format=BotResponse
     )
-
     return response.choices[0].message.parsed
-
-
-
-# ── quick test ─────────────────────────────────────────────
-if __name__ == "__main__":
-    from app.core.intent import extract_intent
-
-    # Fake products to test without hitting ChromaDB
-    fake_products = [
-        {
-            "title": "Chanel Coco Noir Eau De",
-            "price": 129.99,
-            "category": "fragrances",
-            "brand": "Chanel",
-            "rating": 4.26,
-            "availability": "In Stock"
-        },
-        {
-            "title": "Red Lipstick",
-            "price": 12.99,
-            "category": "beauty",
-            "brand": "Chic Cosmetics",
-            "rating": 4.36,
-            "availability": "In Stock"
-        },
-        {
-            "title": "Eyeshadow Palette with Mirror",
-            "price": 19.99,
-            "category": "beauty",
-            "brand": "Glamour Beauty",
-            "rating": 4.1,
-            "availability": "In Stock"
-        }
-    ]
-
-    query = "something pretty under $200 for my girl bestfriend"
-    intent = extract_intent(query)
-    result = generate_response(query, intent, fake_products)
-
-    print(f"\nMessage:\n{result.message}")
-    print(f"\nPicks:")
-    for pick in result.picks:
-        print(f"  - {pick.product_title}: {pick.reason} ({pick.highlight})")
-    print(f"\nFollow-up: {result.follow_up}")
